@@ -325,8 +325,31 @@ export default function Plans() {
             </div>
 
             {Number(editing.form.durationDays) >= 360 && (
-              <div className="text-xs faint" style={{ marginTop: 8 }}>
-                Annual plan. Name it like “Core Annual” (slug core-annual) so it pairs with the Core monthly plan on the pricing page toggle.
+              <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
+                <label>Annual version of</label>
+                <select
+                  className="select"
+                  value={(plans.find((b) => `${b.slug}-annual` === editing.form.slug) || {}).slug || ''}
+                  onChange={(e) => {
+                    const base = plans.find((b) => b.slug === e.target.value)
+                    if (!base) return
+                    setEditing((ed) => ({
+                      ...ed,
+                      form: { ...ed.form, slug: `${base.slug}-annual`, name: ed.form.name || `${base.name} Annual` },
+                    }))
+                  }}
+                >
+                  <option value="">— not paired —</option>
+                  {plans
+                    .filter((b) => periodOf(b.durationDays) === 'monthly' && b._id !== editing.id)
+                    .map((b) => (
+                      <option key={b._id} value={b.slug}>{b.name} ({b.slug})</option>
+                    ))}
+                </select>
+                <span className="text-xs faint">
+                  Pairs this with a monthly plan so the pricing page&apos;s Annual toggle shows it (the slug becomes “&lt;plan&gt;-annual”).
+                  {!(plans.find((b) => `${b.slug}-annual` === editing.form.slug)) && ' Not paired yet — it will NOT appear on the toggle.'}
+                </span>
               </div>
             )}
             {editing.form.billingType === 'recurring' && (
