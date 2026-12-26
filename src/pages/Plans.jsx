@@ -61,6 +61,12 @@ export default function Plans() {
   const [offerInput, setOfferInput] = useState('40')
   const [offerSaving, setOfferSaving] = useState(false)
   const [offerMsg, setOfferMsg] = useState('')
+  // Table filter: show every plan's MONTHLY or ANNUAL pricing (never both at once).
+  const [view, setView] = useState('monthly')
+  const annualView = view === 'annual'
+  // The price (paise) a one-time plan charges for the selected view; 0 = none.
+  const viewPaise = (p) =>
+    annualView ? (p.billingType === 'one_time' ? p.annualPricePaise || 0 : 0) : p.pricePaise || 0
 
   // What a new user is charged at checkout (rupees). Same maths as the backend:
   // round in paise, never below Razorpay's ₹1 minimum.
@@ -172,14 +178,27 @@ export default function Plans() {
         {offerMsg && <div className="text-xs muted" style={{ marginTop: 8 }}>{offerMsg}</div>}
       </div>
 
+      <div className="row items-center gap-8" style={{ marginBottom: 12 }}>
+        <span className="text-sm muted">Show prices:</span>
+        {[['monthly', 'Monthly'], ['annual', 'Annual']].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`btn btn-sm${view === key ? ' btn-primary' : ''}`}
+            onClick={() => setView(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="card table-wrap">
         <table className="table">
           <thead>
             <tr>
               <th>Plan</th>
-              <th>Price</th>
+              <th>{annualView ? 'Annual price' : 'Monthly price'}</th>
               <th>New-user price</th>
-              <th>Annual price</th>
               <th>Duration</th>
               <th>Billing</th>
               <th>Perks</th>
@@ -197,36 +216,44 @@ export default function Plans() {
                   </div>
                   <div className="text-xs muted">{p.slug}</div>
                 </td>
-                <td className="fw-600">₹{((p.pricePaise || 0) / 100).toLocaleString('en-IN')}</td>
                 <td>
-                  {p.annualPricePaise > 0 && p.billingType === 'one_time' ? (
+                  {p.pricePaise === 0 ? (
+                    <span className="fw-600">₹0</span>
+                  ) : viewPaise(p) > 0 ? (
                     <>
-                      <div className="fw-600">{inr(p.annualPricePaise / 100)} <span className="muted text-xs">/ year</span></div>
-                      <div className="text-xs muted">
-                        ≈ {inr(p.annualPricePaise / 1200)}/mo
-                        {p.annualPricePaise < p.pricePaise * 12 && <> · saves {inr((p.pricePaise * 12 - p.annualPricePaise) / 100)}</>}
+                      <div className="fw-600">
+                        {inr(viewPaise(p) / 100)} <span className="muted text-xs">{annualView ? '/ year' : '/ month'}</span>
                       </div>
-                      {offerPct > 0 && (
-                        <div className="text-xs muted">New user: {inr(offerPrice(p.annualPricePaise / 100))}</div>
+                      {annualView && (
+                        <div className="text-xs muted">
+                          ≈ {inr(viewPaise(p) / 1200)}/mo
+                          {viewPaise(p) < p.pricePaise * 12 && <> · saves {inr((p.pricePaise * 12 - viewPaise(p)) / 100)}</>}
+                        </div>
                       )}
                     </>
                   ) : (
-                    <span className="muted text-xs">{p.pricePaise === 0 ? 'Free' : 'Not set'}</span>
+                    <span className="muted text-xs">
+                      {annualView && p.billingType === 'recurring' ? 'Not available (recurring)' : 'Not set'}
+                    </span>
                   )}
                 </td>
                 <td>
-                  {p.pricePaise > 0 && p.billingType === 'one_time' && offerPct > 0 ? (
+                  {p.pricePaise === 0 ? (
+                    <span className="muted text-xs">Free</span>
+                  ) : viewPaise(p) > 0 && p.billingType === 'one_time' && offerPct > 0 ? (
                     <>
-                      <div className="fw-600">{inr(offerPrice(p.pricePaise / 100))}</div>
+                      <div className="fw-600">{inr(offerPrice(viewPaise(p) / 100))}</div>
                       <div className="text-xs muted">{offerPct}% off · charged at checkout</div>
                     </>
                   ) : (
                     <span className="muted text-xs">
-                      {p.pricePaise === 0 ? 'Free' : p.billingType === 'recurring' ? 'Not on recurring' : 'Offer off'}
+                      {viewPaise(p) === 0 ? '—' : p.billingType === 'recurring' ? 'Not on recurring' : 'Offer off'}
                     </span>
                   )}
                 </td>
-                <td className="muted">{p.durationDays ? `${p.durationDays} days` : 'Lifetime'}</td>
+                <td className="muted">
+                  {p.pricePaise === 0 ? 'Lifetime' : annualView ? (viewPaise(p) > 0 ? '365 days' : '—') : (p.durationDays ? `${p.durationDays} days` : 'Lifetime')}
+                </td>
                 <td>
                   <Badge tone="neutral">{p.billingType === 'recurring' ? 'Recurring' : 'One-time'}</Badge>
                 </td>
@@ -241,10 +268,10 @@ export default function Plans() {
               </tr>
             ))}
             {!loading && plans.length === 0 && (
-              <tr><td colSpan={9}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
+              <tr><td colSpan={8}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
             )}
             {loading && (
-              <tr><td colSpan={9}><div className="empty">Loading…</div></td></tr>
+              <tr><td colSpan={8}><div className="empty">Loading…</div></td></tr>
             )}
           </tbody>
         </table>
