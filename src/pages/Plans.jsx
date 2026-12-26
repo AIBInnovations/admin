@@ -53,6 +53,16 @@ export default function Plans() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // { id?, form }
   const [saving, setSaving] = useState(false)
+  // New-user offer: % off a never-paid creator's first ONE-TIME purchase.
+  const [offerPct, setOfferPct] = useState(40)
+  const [offerInput, setOfferInput] = useState('40')
+  const [offerSaving, setOfferSaving] = useState(false)
+  const [offerMsg, setOfferMsg] = useState('')
+
+  // What a new user is charged at checkout (rupees). Same maths as the backend:
+  // round in paise, never below Razorpay's ₹1 minimum.
+  const offerPrice = (inr, pct = offerPct) => Math.max(1, Math.round(inr * (100 - pct)) / 100)
+  const inr = (n) => '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 
   const load = () => {
     setLoading(true)
@@ -63,6 +73,29 @@ export default function Plans() {
       .finally(() => setLoading(false))
   }
   useEffect(load, [])
+  useEffect(() => {
+    api.getSettings().then((r) => {
+      const v = r.settings?.newUserDiscountPercent ?? 40
+      setOfferPct(v)
+      setOfferInput(String(v))
+    }).catch(() => {})
+  }, [])
+
+  async function saveOffer() {
+    const v = Math.min(100, Math.max(0, Math.round(Number(offerInput))))
+    if (!Number.isFinite(v)) { setOfferMsg('Enter a number from 0 to 100.'); return }
+    setOfferSaving(true); setOfferMsg('')
+    try {
+      const r = await api.updateSettings({ newUserDiscountPercent: v })
+      const saved = r.settings?.newUserDiscountPercent ?? v
+      setOfferPct(saved); setOfferInput(String(saved))
+      setOfferMsg(saved === 0 ? 'Offer is OFF.' : 'Saved — live on the pricing page and checkout.')
+    } catch (e) {
+      setOfferMsg(e.message)
+    } finally {
+      setOfferSaving(false)
+    }
+  }
 
   const openNew = () => setEditing({ id: null, form: { ...EMPTY } })
   const openEdit = (p) => setEditing({ id: p._id, form: toForm(p) })
@@ -108,12 +141,41 @@ export default function Plans() {
 
       {error && <div className="badge badge-red" style={{ marginBottom: 16 }}>{error}</div>}
 
+      <div className="card card-pad" style={{ marginBottom: 16 }}>
+        <div className="row items-center gap-12" style={{ flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <div className="fw-600">New-user offer</div>
+            <div className="text-xs muted">
+              Creators who have never paid get this % off their first one-time purchase (never stacked with
+              a referral discount, not applied to recurring plans or upgrades). 0 turns it off.
+            </div>
+          </div>
+          <div className="row items-center gap-8">
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={100}
+              style={{ width: 90 }}
+              value={offerInput}
+              onChange={(e) => setOfferInput(e.target.value)}
+            />
+            <span className="muted">% off</span>
+            <button className="btn btn-primary" onClick={saveOffer} disabled={offerSaving || String(offerPct) === offerInput}>
+              {offerSaving ? 'Saving…' : 'Save offer'}
+            </button>
+          </div>
+        </div>
+        {offerMsg && <div className="text-xs muted" style={{ marginTop: 8 }}>{offerMsg}</div>}
+      </div>
+
       <div className="card table-wrap">
         <table className="table">
           <thead>
             <tr>
               <th>Plan</th>
               <th>Price</th>
+              <th>New-user price</th>
               <th>Duration</th>
               <th>Billing</th>
               <th>Perks</th>
@@ -132,6 +194,18 @@ export default function Plans() {
                   <div className="text-xs muted">{p.slug}</div>
                 </td>
                 <td className="fw-600">₹{((p.pricePaise || 0) / 100).toLocaleString('en-IN')}</td>
+                <td>
+                  {p.pricePaise > 0 && p.billingType === 'one_time' && offerPct > 0 ? (
+                    <>
+                      <div className="fw-600">{inr(offerPrice(p.pricePaise / 100))}</div>
+                      <div className="text-xs muted">{offerPct}% off · charged at checkout</div>
+                    </>
+                  ) : (
+                    <span className="muted text-xs">
+                      {p.pricePaise === 0 ? 'Free' : p.billingType === 'recurring' ? 'Not on recurring' : 'Offer off'}
+                    </span>
+                  )}
+                </td>
                 <td className="muted">{p.durationDays ? `${p.durationDays} days` : 'Lifetime'}</td>
                 <td>
                   <Badge tone="neutral">{p.billingType === 'recurring' ? 'Recurring' : 'One-time'}</Badge>
@@ -147,10 +221,10 @@ export default function Plans() {
               </tr>
             ))}
             {!loading && plans.length === 0 && (
-              <tr><td colSpan={7}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
+              <tr><td colSpan={8}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
             )}
             {loading && (
-              <tr><td colSpan={7}><div className="empty">Loading…</div></td></tr>
+              <tr><td colSpan={8}><div className="empty">Loading…</div></td></tr>
             )}
           </tbody>
         </table>
@@ -192,6 +266,11 @@ export default function Plans() {
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                 <label>Price (₹)</label>
                 <input className="input" type="number" min={0} value={editing.form.priceInr} onChange={(e) => set('priceInr', e.target.value)} />
+                {Number(editing.form.priceInr) > 0 && editing.form.billingType === 'one_time' && offerPct > 0 && (
+                  <span className="text-xs faint">
+                    New user pays {inr(offerPrice(Number(editing.form.priceInr)))} ({offerPct}% off)
+                  </span>
+                )}
               </div>
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                 <label>Duration (days)</label>
