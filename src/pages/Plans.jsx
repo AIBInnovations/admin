@@ -8,6 +8,7 @@ const EMPTY = {
   slug: '',
   description: '',
   priceInr: 0,
+  annualPriceInr: 0,
   durationDays: 30,
   billingType: 'recurring',
   razorpayPlanId: '',
@@ -23,6 +24,7 @@ const toForm = (p) => ({
   slug: p.slug || '',
   description: p.description || '',
   priceInr: (p.pricePaise || 0) / 100,
+  annualPriceInr: (p.annualPricePaise || 0) / 100,
   durationDays: p.durationDays ?? 30,
   billingType: p.billingType || 'recurring',
   razorpayPlanId: p.razorpayPlanId || '',
@@ -38,6 +40,7 @@ const toBody = (f) => ({
   slug: f.slug || undefined,
   description: f.description,
   priceInr: Number(f.priceInr) || 0,
+  annualPriceInr: Number(f.annualPriceInr) || 0, // 0 = no annual option
   durationDays: Number(f.durationDays) || 0,
   billingType: f.billingType,
   razorpayPlanId: f.razorpayPlanId || null,
@@ -176,6 +179,7 @@ export default function Plans() {
               <th>Plan</th>
               <th>Price</th>
               <th>New-user price</th>
+              <th>Annual price</th>
               <th>Duration</th>
               <th>Billing</th>
               <th>Perks</th>
@@ -194,6 +198,22 @@ export default function Plans() {
                   <div className="text-xs muted">{p.slug}</div>
                 </td>
                 <td className="fw-600">₹{((p.pricePaise || 0) / 100).toLocaleString('en-IN')}</td>
+                <td>
+                  {p.annualPricePaise > 0 && p.billingType === 'one_time' ? (
+                    <>
+                      <div className="fw-600">{inr(p.annualPricePaise / 100)} <span className="muted text-xs">/ year</span></div>
+                      <div className="text-xs muted">
+                        ≈ {inr(p.annualPricePaise / 1200)}/mo
+                        {p.annualPricePaise < p.pricePaise * 12 && <> · saves {inr((p.pricePaise * 12 - p.annualPricePaise) / 100)}</>}
+                      </div>
+                      {offerPct > 0 && (
+                        <div className="text-xs muted">New user: {inr(offerPrice(p.annualPricePaise / 100))}</div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted text-xs">{p.pricePaise === 0 ? 'Free' : 'Not set'}</span>
+                  )}
+                </td>
                 <td>
                   {p.pricePaise > 0 && p.billingType === 'one_time' && offerPct > 0 ? (
                     <>
@@ -221,10 +241,10 @@ export default function Plans() {
               </tr>
             ))}
             {!loading && plans.length === 0 && (
-              <tr><td colSpan={8}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
+              <tr><td colSpan={9}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
             )}
             {loading && (
-              <tr><td colSpan={8}><div className="empty">Loading…</div></td></tr>
+              <tr><td colSpan={9}><div className="empty">Loading…</div></td></tr>
             )}
           </tbody>
         </table>
@@ -286,6 +306,32 @@ export default function Plans() {
               </div>
             </div>
 
+            {editing.form.billingType === 'one_time' && (
+              <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
+                <label>Annual price (₹ per year) — optional</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  placeholder="Leave 0 for no annual option"
+                  value={editing.form.annualPriceInr}
+                  onChange={(e) => set('annualPriceInr', e.target.value)}
+                />
+                {Number(editing.form.annualPriceInr) > 0 ? (
+                  <span className="text-xs faint">
+                    ≈ {inr(Number(editing.form.annualPriceInr) / 12)}/month
+                    {Number(editing.form.priceInr) * 12 > Number(editing.form.annualPriceInr) &&
+                      <> · saves {inr(Number(editing.form.priceInr) * 12 - Number(editing.form.annualPriceInr))} vs 12 months</>}
+                    {Number(editing.form.annualPriceInr) < Number(editing.form.priceInr) &&
+                      <> · ⚠ lower than the monthly price</>}
+                    {offerPct > 0 && <> · New user pays {inr(offerPrice(Number(editing.form.annualPriceInr)))} ({offerPct}% off)</>}
+                    {' '}· buyer gets 365 days
+                  </span>
+                ) : (
+                  <span className="text-xs faint">Shows as the “Annual” option on the pricing page once set.</span>
+                )}
+              </div>
+            )}
             {editing.form.billingType === 'recurring' && (
               <div className="field mb-0">
                 <label>Razorpay Plan ID (recurring)</label>
