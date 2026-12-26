@@ -8,7 +8,6 @@ const EMPTY = {
   slug: '',
   description: '',
   priceInr: 0,
-  annualPriceInr: 0,
   durationDays: 30,
   billingType: 'recurring',
   razorpayPlanId: '',
@@ -24,7 +23,6 @@ const toForm = (p) => ({
   slug: p.slug || '',
   description: p.description || '',
   priceInr: (p.pricePaise || 0) / 100,
-  annualPriceInr: (p.annualPricePaise || 0) / 100,
   durationDays: p.durationDays ?? 30,
   billingType: p.billingType || 'recurring',
   razorpayPlanId: p.razorpayPlanId || '',
@@ -40,7 +38,6 @@ const toBody = (f) => ({
   slug: f.slug || undefined,
   description: f.description,
   priceInr: Number(f.priceInr) || 0,
-  annualPriceInr: Number(f.annualPriceInr) || 0, // 0 = no annual option
   durationDays: Number(f.durationDays) || 0,
   billingType: f.billingType,
   razorpayPlanId: f.razorpayPlanId || null,
@@ -61,12 +58,11 @@ export default function Plans() {
   const [offerInput, setOfferInput] = useState('40')
   const [offerSaving, setOfferSaving] = useState(false)
   const [offerMsg, setOfferMsg] = useState('')
-  // Table filter: show every plan's MONTHLY or ANNUAL pricing (never both at once).
+  // A plan is MONTHLY (30 days), ANNUAL (365 days) or LIFETIME (free). The filter
+  // lists one period at a time; free/lifetime plans show in both.
   const [view, setView] = useState('monthly')
-  const annualView = view === 'annual'
-  // The price (paise) a one-time plan charges for the selected view; 0 = none.
-  const viewPaise = (p) =>
-    annualView ? (p.billingType === 'one_time' ? p.annualPricePaise || 0 : 0) : p.pricePaise || 0
+  const periodOf = (d) => (!d ? 'lifetime' : d >= 360 ? 'annual' : 'monthly')
+  const shown = plans.filter((p) => periodOf(p.durationDays) === 'lifetime' || periodOf(p.durationDays) === view)
 
   // What a new user is charged at checkout (rupees). Same maths as the backend:
   // round in paise, never below Razorpay's ₹1 minimum.
@@ -106,7 +102,7 @@ export default function Plans() {
     }
   }
 
-  const openNew = () => setEditing({ id: null, form: { ...EMPTY } })
+  const openNew = () => setEditing({ id: null, form: { ...EMPTY, durationDays: view === 'annual' ? 365 : 30 } })
   const openEdit = (p) => setEditing({ id: p._id, form: toForm(p) })
 
   async function save() {
@@ -117,6 +113,8 @@ export default function Plans() {
       const body = toBody(editing.form)
       if (editing.id) await api.updatePlan(editing.id, body)
       else await api.createPlan(body)
+      const per = periodOf(body.durationDays)
+      if (per !== 'lifetime') setView(per)
       setEditing(null)
       load()
     } catch (e) {
@@ -197,7 +195,7 @@ export default function Plans() {
           <thead>
             <tr>
               <th>Plan</th>
-              <th>{annualView ? 'Annual price' : 'Monthly price'}</th>
+              <th>Price</th>
               <th>New-user price</th>
               <th>Duration</th>
               <th>Billing</th>
@@ -207,7 +205,7 @@ export default function Plans() {
             </tr>
           </thead>
           <tbody>
-            {plans.map((p) => (
+            {shown.map((p) => (
               <tr key={p._id}>
                 <td>
                   <div className="fw-600 row items-center gap-8">
@@ -219,41 +217,28 @@ export default function Plans() {
                 <td>
                   {p.pricePaise === 0 ? (
                     <span className="fw-600">₹0</span>
-                  ) : viewPaise(p) > 0 ? (
-                    <>
-                      <div className="fw-600">
-                        {inr(viewPaise(p) / 100)} <span className="muted text-xs">{annualView ? '/ year' : '/ month'}</span>
-                      </div>
-                      {annualView && (
-                        <div className="text-xs muted">
-                          ≈ {inr(viewPaise(p) / 1200)}/mo
-                          {viewPaise(p) < p.pricePaise * 12 && <> · saves {inr((p.pricePaise * 12 - viewPaise(p)) / 100)}</>}
-                        </div>
-                      )}
-                    </>
                   ) : (
-                    <span className="muted text-xs">
-                      {annualView && p.billingType === 'recurring' ? 'Not available (recurring)' : 'Not set'}
-                    </span>
+                    <>
+                      <span className="fw-600">{inr(p.pricePaise / 100)}</span>{' '}
+                      <span className="muted text-xs">
+                        {periodOf(p.durationDays) === 'annual' ? '/ year' : periodOf(p.durationDays) === 'monthly' ? '/ month' : ''}
+                      </span>
+                    </>
                   )}
                 </td>
                 <td>
                   {p.pricePaise === 0 ? (
                     <span className="muted text-xs">Free</span>
-                  ) : viewPaise(p) > 0 && p.billingType === 'one_time' && offerPct > 0 ? (
+                  ) : p.billingType === 'one_time' && offerPct > 0 ? (
                     <>
-                      <div className="fw-600">{inr(offerPrice(viewPaise(p) / 100))}</div>
+                      <div className="fw-600">{inr(offerPrice(p.pricePaise / 100))}</div>
                       <div className="text-xs muted">{offerPct}% off · charged at checkout</div>
                     </>
                   ) : (
-                    <span className="muted text-xs">
-                      {viewPaise(p) === 0 ? '—' : p.billingType === 'recurring' ? 'Not on recurring' : 'Offer off'}
-                    </span>
+                    <span className="muted text-xs">{p.billingType === 'recurring' ? 'Not on recurring' : 'Offer off'}</span>
                   )}
                 </td>
-                <td className="muted">
-                  {p.pricePaise === 0 ? 'Lifetime' : annualView ? (viewPaise(p) > 0 ? '365 days' : '—') : (p.durationDays ? `${p.durationDays} days` : 'Lifetime')}
-                </td>
+                <td className="muted">{p.durationDays ? `${p.durationDays} days` : 'Lifetime'}</td>
                 <td>
                   <Badge tone="neutral">{p.billingType === 'recurring' ? 'Recurring' : 'One-time'}</Badge>
                 </td>
@@ -267,8 +252,8 @@ export default function Plans() {
                 </td>
               </tr>
             ))}
-            {!loading && plans.length === 0 && (
-              <tr><td colSpan={8}><div className="empty">No plans yet. Create one to get started.</div></td></tr>
+            {!loading && shown.length === 0 && (
+              <tr><td colSpan={8}><div className="empty">No {view} plans yet. Create one to get started.</div></td></tr>
             )}
             {loading && (
               <tr><td colSpan={8}><div className="empty">Loading…</div></td></tr>
@@ -311,7 +296,7 @@ export default function Plans() {
 
             <div className="row gap-12">
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-                <label>Price (₹)</label>
+                <label>Price (₹ {Number(editing.form.durationDays) === 0 ? 'once' : Number(editing.form.durationDays) >= 360 ? 'per year' : 'per month'})</label>
                 <input className="input" type="number" min={0} value={editing.form.priceInr} onChange={(e) => set('priceInr', e.target.value)} />
                 {Number(editing.form.priceInr) > 0 && editing.form.billingType === 'one_time' && offerPct > 0 && (
                   <span className="text-xs faint">
@@ -320,9 +305,15 @@ export default function Plans() {
                 )}
               </div>
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-                <label>Duration (days)</label>
-                <input className="input" type="number" min={0} value={editing.form.durationDays} onChange={(e) => set('durationDays', e.target.value)} />
-                <span className="text-xs faint">0 = lifetime</span>
+                <label>Billing period</label>
+                <select className="select" value={String(editing.form.durationDays)} onChange={(e) => set('durationDays', Number(e.target.value))}>
+                  <option value="30">Monthly (30 days)</option>
+                  <option value="365">Annual (365 days)</option>
+                  <option value="0">Lifetime (free)</option>
+                  {![0, 30, 365].includes(Number(editing.form.durationDays)) && (
+                    <option value={String(editing.form.durationDays)}>Custom ({editing.form.durationDays} days)</option>
+                  )}
+                </select>
               </div>
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                 <label>Billing</label>
@@ -333,30 +324,9 @@ export default function Plans() {
               </div>
             </div>
 
-            {editing.form.billingType === 'one_time' && (
-              <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
-                <label>Annual price (₹ per year) — optional</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  placeholder="Leave 0 for no annual option"
-                  value={editing.form.annualPriceInr}
-                  onChange={(e) => set('annualPriceInr', e.target.value)}
-                />
-                {Number(editing.form.annualPriceInr) > 0 ? (
-                  <span className="text-xs faint">
-                    ≈ {inr(Number(editing.form.annualPriceInr) / 12)}/month
-                    {Number(editing.form.priceInr) * 12 > Number(editing.form.annualPriceInr) &&
-                      <> · saves {inr(Number(editing.form.priceInr) * 12 - Number(editing.form.annualPriceInr))} vs 12 months</>}
-                    {Number(editing.form.annualPriceInr) < Number(editing.form.priceInr) &&
-                      <> · ⚠ lower than the monthly price</>}
-                    {offerPct > 0 && <> · New user pays {inr(offerPrice(Number(editing.form.annualPriceInr)))} ({offerPct}% off)</>}
-                    {' '}· buyer gets 365 days
-                  </span>
-                ) : (
-                  <span className="text-xs faint">Shows as the “Annual” option on the pricing page once set.</span>
-                )}
+            {Number(editing.form.durationDays) >= 360 && (
+              <div className="text-xs faint" style={{ marginTop: 8 }}>
+                Annual plan. Name it like “Core Annual” (slug core-annual) so it pairs with the Core monthly plan on the pricing page toggle.
               </div>
             )}
             {editing.form.billingType === 'recurring' && (
